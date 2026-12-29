@@ -29,6 +29,7 @@ function extractSummaryColumns({ page1, page4 }) {
   const repaymentDate = page4.maturityDate || page1.repaymentDate || null;
 
   return {
+    client_type: page1.clientType === "old" ? "old" : "new",
     client_name: page1.fullNames.trim(),
     client_contacts: page1.contacts.trim(),
     principal_amount: principalAmount,
@@ -50,6 +51,7 @@ function mapSummaryRow(row) {
     submittedById: row.submitted_by,
     submittedByName: row.submitter?.full_name ?? "Staff",
     status: row.status,
+    clientType: row.client_type === "old" ? "old" : "new",
     clientName: row.client_name,
     clientContacts: row.client_contacts,
     principalAmount: row.principal_amount,
@@ -60,6 +62,9 @@ function mapSummaryRow(row) {
     repaymentDate: row.repayment_date,
     approvedAt: row.approved_at,
     rejectedAt: row.rejected_at,
+    disbursedAmount: row.disbursed_amount ?? 0,
+    disbursedByName: row.disburser?.full_name ?? null,
+    disbursedAt: row.disbursed_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -87,6 +92,7 @@ const SUMMARY_SELECT = `
   branch_id,
   submitted_by,
   status,
+  client_type,
   client_name,
   client_contacts,
   principal_amount,
@@ -97,10 +103,13 @@ const SUMMARY_SELECT = `
   repayment_date,
   approved_at,
   rejected_at,
+  disbursed_amount,
+  disbursed_at,
   created_at,
   updated_at,
   branches ( name, code ),
-  submitter:employees!loan_applications_submitted_by_fkey ( full_name )
+  submitter:employees!loan_applications_submitted_by_fkey ( full_name ),
+  disburser:employees!loan_applications_disbursed_by_fkey ( full_name )
 `;
 
 const FULL_SELECT = `
@@ -128,7 +137,6 @@ export async function submitLoanApplication({
 }) {
   const summary = extractSummaryColumns({ page1, page4 });
 
-  // Retry once on rare random reference collision
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const referenceCode = generateReferenceCode();
     const { data, error } = await supabase
@@ -338,4 +346,110 @@ export async function reviewLoanApplication({
   }
 
   return mapFullRow(data);
+}
+
+export async function disburseLoanApplication({
+  loanId,
+  cashier,
+  amount,
+}) {
+  const { data: existing, error: fetchError } = await supabase
+    .from("loan_applications")
+    .select("id, status, branch_id, principal_amount")
+    .eq("id", loanId)
+    .maybeSingle();
+
+  if (fetchError) {
+    throw new AppError(
+      503,
+      "SERVER_UNAVAILABLE",
+      "Unable to verify loan application for disbursement."
+    );
+  }
+
+  if (!existing) {
+    throw new AppError(404, "NOT_FOUND", "Loan application not found.");
+  }
+
+  if (
+    cashier.role !== ROLES.BOSS &&
+    !cashier.authorisedBranchIds.includes(existing.branch_id)
+  ) {
+    throw new AppError(
+      403,
+      "BRANCH_UNAUTHORIZED",
+      "You are not authorised to disburse loans for this branch."
+    );
+  }
+
+  if (existing.status === "disbursed") {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "This loan has already been disbursed."
+    );
+  }
+
+  if (existing.status !== "approved") {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "Only Boss-approved loans can be disbursed."
+    );
+  }
+
+  const disbursedAmount = amount ?? existing.principal_amount;
+  const nowIso = new Date().toISOString();
+
+  const { data: updated, error: updateError } = await supabase
+    .from("loan_applications")
+    .update({
+      status: "disbursed",
+      disbursed_amount: disbursedAmount,
+      disbursed_by: cashier.id,
+      disbursed_at: nowIso,
+    })
+    .eq("id", loanId)
+    .select(FULL_SELECT)
+    .single();
+
+  if (updateError || !updated) {
+    console.error("[loans] Disburse error:", updateError?.message);
+    throw new AppError(
+      503,
+      "SERVER_UNAVAILABLE",
+      "Unable to record loan disbursement right now."
+    );
+  }
+
+  return mapFullRow(updated);
+}
+
+export async function deleteLoanApplication({ loanId }) {
+  const { data: deleted, error } = await supabase
+    .from("loan_applications")
+    .delete()
+    .eq("id", loanId)
+    .select("id, reference_code, branch_id, submitted_by")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[loans] Delete error:", error?.message);
+    throw new AppError(
+      503,
+      "SERVER_UNAVAILABLE",
+      "Unable to delete this loan application right now."
+    );
+  }
+
+  if (!deleted) {
+    throw new AppError(404, "NOT_FOUND", "Loan application not found.");
+  }
+
+  return {
+    id: deleted.id,
+    referenceCode: deleted.reference_code,
+    branchId: deleted.branch_id,
+    submittedById: deleted.submitted_by,
+  };
 }

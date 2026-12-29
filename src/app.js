@@ -37,7 +37,7 @@ export function createApp() {
         return callback(new Error("CORS_ORIGIN_DENIED"));
       },
       credentials: true,
-      methods: ["GET", "POST", "PATCH", "OPTIONS"],
+      methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Accept"],
     })
   );

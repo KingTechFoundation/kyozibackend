@@ -2,6 +2,8 @@ import { Router } from "express";
 import { ALL_ROLES, ROLES } from "../config/roles.js";
 import {
   approveLoanController,
+  deleteLoanController,
+  disburseLoanController,
   getLoanController,
   listLoansController,
   rejectLoanController,
@@ -12,6 +14,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { requireRole } from "../middleware/requireRole.js";
 import { validate } from "../middleware/validate.js";
 import {
+  disburseLoanBodySchema,
   listLoansQuerySchema,
   loanIdParamSchema,
   reviewLoanBodySchema,
@@ -20,10 +23,8 @@ import {
 
 const router = Router();
 
-// All loan routes require an active server-verified session
 router.use(requireAuth);
 
-// Submit a new 5-page loan application (Cashier or Boss)
 router.post(
   "/",
   requireRole(ROLES.CASHIER, ROLES.BOSS),
@@ -31,7 +32,6 @@ router.post(
   submitLoanController
 );
 
-// Fast summary list (Boss sees all branches; Cashier sees own; others see branch)
 router.get(
   "/",
   requireRole(...ALL_ROLES),
@@ -39,7 +39,6 @@ router.get(
   listLoansController
 );
 
-// Full 5-page loan document + signatures
 router.get(
   "/:id",
   requireRole(...ALL_ROLES),
@@ -47,7 +46,6 @@ router.get(
   getLoanController
 );
 
-// Boss-only edit of any page fields/signatures
 router.patch(
   "/:id",
   requireRole(ROLES.BOSS),
@@ -56,7 +54,6 @@ router.patch(
   updateLoanController
 );
 
-// Boss-only approval / rejection
 router.patch(
   "/:id/approve",
   requireRole(ROLES.BOSS),
@@ -71,6 +68,21 @@ router.patch(
   validate(loanIdParamSchema, "params"),
   validate(reviewLoanBodySchema, "body"),
   rejectLoanController
+);
+
+router.patch(
+  "/:id/disburse",
+  requireRole(ROLES.CASHIER, ROLES.BOSS),
+  validate(loanIdParamSchema, "params"),
+  validate(disburseLoanBodySchema, "body"),
+  disburseLoanController
+);
+
+router.delete(
+  "/:id",
+  requireRole(ROLES.BOSS),
+  validate(loanIdParamSchema, "params"),
+  deleteLoanController
 );
 
 export default router;

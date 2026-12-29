@@ -3,13 +3,7 @@
 -- Loan Applications Schema for Supabase (PostgreSQL)
 --
 -- Prerequisites: Run backend/supabase/auth_schema.sql first.
--- Safe to re-run (uses IF NOT EXISTS).
---
--- Security model:
---   * RLS enabled with NO anon/authenticated policies.
---   * Only the Express backend using SUPABASE_SERVICE_ROLE_KEY accesses data.
---   * Fast summary columns power instant list queries without pulling full
---     signature payloads until a specific application is opened.
+-- Safe to re-run (uses IF NOT EXISTS and ADD COLUMN IF NOT EXISTS).
 -- ============================================================================
 
 DO $$
@@ -18,8 +12,11 @@ BEGIN
     CREATE TYPE public.loan_status AS ENUM (
       'pending_approval',
       'approved',
-      'rejected'
+      'rejected',
+      'disbursed'
     );
+  ELSE
+    ALTER TYPE public.loan_status ADD VALUE IF NOT EXISTS 'disbursed';
   END IF;
 END
 $$;
@@ -31,7 +28,8 @@ CREATE TABLE IF NOT EXISTS public.loan_applications (
   submitted_by      UUID NOT NULL REFERENCES public.employees(id),
   status            public.loan_status NOT NULL DEFAULT 'pending_approval',
 
-  -- Lightweight indexed summary columns for fast dashboard listing
+  -- Client classification & lightweight indexed summary columns
+  client_type       TEXT NOT NULL DEFAULT 'new' CHECK (client_type IN ('new', 'old')),
   client_name       TEXT NOT NULL,
   client_contacts   TEXT NOT NULL,
   principal_amount  BIGINT NOT NULL DEFAULT 0,
@@ -48,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.loan_applications (
   page4_data        JSONB NOT NULL,
   page5_data        JSONB NOT NULL,
 
-  -- Review, editing & approval tracking
+  -- Review, editing, approval & disbursement tracking
   last_edited_by    UUID NULL REFERENCES public.employees(id) ON DELETE SET NULL,
   last_edited_at    TIMESTAMPTZ NULL,
   approved_by       UUID NULL REFERENCES public.employees(id) ON DELETE SET NULL,
@@ -56,6 +54,9 @@ CREATE TABLE IF NOT EXISTS public.loan_applications (
   rejected_by       UUID NULL REFERENCES public.employees(id) ON DELETE SET NULL,
   rejected_at       TIMESTAMPTZ NULL,
   approval_note     TEXT NULL,
+  disbursed_amount  BIGINT NOT NULL DEFAULT 0,
+  disbursed_by      UUID NULL REFERENCES public.employees(id) ON DELETE SET NULL,
+  disbursed_at      TIMESTAMPTZ NULL,
 
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -64,9 +65,17 @@ CREATE TABLE IF NOT EXISTS public.loan_applications (
     principal_amount >= 0 AND
     interest_amount  >= 0 AND
     total_repayable  >= 0 AND
-    daily_repayment  >= 0
+    daily_repayment  >= 0 AND
+    disbursed_amount >= 0
   )
 );
+
+-- Safe migrations if table already existed from earlier step
+ALTER TABLE public.loan_applications
+  ADD COLUMN IF NOT EXISTS client_type TEXT NOT NULL DEFAULT 'new',
+  ADD COLUMN IF NOT EXISTS disbursed_amount BIGINT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS disbursed_by UUID NULL REFERENCES public.employees(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS disbursed_at TIMESTAMPTZ NULL;
 
 CREATE INDEX IF NOT EXISTS idx_loan_applications_status_created
   ON public.loan_applications (status, created_at DESC);
@@ -76,6 +85,10 @@ CREATE INDEX IF NOT EXISTS idx_loan_applications_branch_created
 
 CREATE INDEX IF NOT EXISTS idx_loan_applications_submitted_by
   ON public.loan_applications (submitted_by, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_loan_applications_disbursed_at
+  ON public.loan_applications (disbursed_at DESC)
+  WHERE disbursed_at IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_loan_applications_created_at
   ON public.loan_applications (created_at DESC);

@@ -44,6 +44,7 @@ const staffBlockSchema = z.object({
 });
 
 export const page1DataSchema = z.object({
+  clientType: z.enum(["new", "old"]).default("new"),
   fullNames: z.string().trim().min(2, "Client full names are required.").max(160),
   contacts: z.string().trim().min(5, "Client contact phone is required.").max(40),
   chairpersonName: optionalText(160),
@@ -141,15 +142,21 @@ export const submitLoanBodySchema = z.object({
 });
 
 export const listLoansQuerySchema = z.object({
-  status: z.enum(["pending_approval", "approved", "rejected"]).optional(),
+  status: z
+    .enum(["pending_approval", "approved", "rejected", "disbursed"])
+    .optional(),
   branchId: z
     .string()
     .trim()
     .regex(/^[a-z0-9-]+$/)
     .optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
+  limit: z.coerce.number().int().min(1).max(200).default(150),
 });
 
 export const reviewLoanBodySchema = z.object({
   note: z.string().trim().max(500).optional().default(""),
+});
+
+export const disburseLoanBodySchema = z.object({
+  amount: z.coerce.number().int().min(1).optional(),
 });

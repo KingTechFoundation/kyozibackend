@@ -1,4 +1,6 @@
 import {
+  deleteLoanApplication,
+  disburseLoanApplication,
   getLoanApplicationById,
   listLoanApplications,
   reviewLoanApplication,
@@ -17,6 +19,7 @@ function toBroadcastSummary(app) {
     submittedById: app.submittedById,
     submittedByName: app.submittedByName,
     status: app.status,
+    clientType: app.clientType,
     clientName: app.clientName,
     clientContacts: app.clientContacts,
     principalAmount: app.principalAmount,
@@ -27,6 +30,9 @@ function toBroadcastSummary(app) {
     repaymentDate: app.repaymentDate,
     approvedAt: app.approvedAt,
     rejectedAt: app.rejectedAt,
+    disbursedAmount: app.disbursedAmount,
+    disbursedByName: app.disbursedByName,
+    disbursedAt: app.disbursedAt,
     createdAt: app.createdAt,
     updatedAt: app.updatedAt,
   };
@@ -109,6 +115,30 @@ export async function rejectLoanController(req, res, next) {
     });
     broadcastLoanEvent("loan:reviewed", toBroadcastSummary(application));
     return res.status(200).json({ application });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function disburseLoanController(req, res, next) {
+  try {
+    const application = await disburseLoanApplication({
+      loanId: req.params.id,
+      cashier: req.auth.employee,
+      amount: req.body.amount,
+    });
+    broadcastLoanEvent("loan:disbursed", toBroadcastSummary(application));
+    return res.status(200).json({ application });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function deleteLoanController(req, res, next) {
+  try {
+    const deleted = await deleteLoanApplication({ loanId: req.params.id });
+    broadcastLoanEvent("loan:deleted", deleted);
+    return res.status(200).json({ ok: true, deletedId: deleted.id });
   } catch (error) {
     return next(error);
   }
