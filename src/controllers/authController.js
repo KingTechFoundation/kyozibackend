@@ -12,6 +12,7 @@ import {
 import {
   createEmployee,
   listAuthAuditLogs,
+  listEmployeesForActor,
   resetEmployeePin,
   unlockEmployee,
   updateEmployeeStatus,
@@ -57,6 +58,15 @@ export async function branchesController(_req, res, next) {
   try {
     const branches = await listActiveBranches();
     return res.status(200).json({ branches });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function listEmployeesController(req, res, next) {
+  try {
+    const employees = await listEmployeesForActor(req.auth.employee);
+    return res.status(200).json({ employees });
   } catch (error) {
     return next(error);
   }

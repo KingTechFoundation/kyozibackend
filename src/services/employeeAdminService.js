@@ -356,6 +356,75 @@ export async function updateEmployeeStatus({
 }
 
 /**
+ * Lists employees with their full UUID, code, role, status, lock state, and branches.
+ * Boss sees all employees; Supervisors see Cashiers & Field Officers in their branches.
+ */
+export async function listEmployeesForActor(actor) {
+  const { data, error } = await supabase
+    .from("employees")
+    .select(
+      `
+      id,
+      employee_code,
+      full_name,
+      role,
+      is_active,
+      failed_attempts,
+      locked_until,
+      last_login_at,
+      created_at,
+      employee_branches ( branch_id )
+    `
+    )
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new AppError(
+      503,
+      "SERVER_UNAVAILABLE",
+      "Unable to load staff directory right now."
+    );
+  }
+
+  const nowMs = Date.now();
+
+  return (data ?? [])
+    .map((row) => {
+      const branchIds = (row.employee_branches ?? []).map(
+        (b) => b.branch_id
+      );
+      const isLocked =
+        Boolean(row.locked_until) &&
+        new Date(row.locked_until).getTime() > nowMs;
+
+      return {
+        id: row.id,
+        employeeCode: row.employee_code,
+        displayName: row.full_name,
+        role: row.role,
+        isActive: row.is_active,
+        isLocked,
+        lockedUntil: isLocked ? row.locked_until : null,
+        failedAttempts: row.failed_attempts ?? 0,
+        lastLoginAt: row.last_login_at,
+        authorisedBranchIds: branchIds,
+      };
+    })
+    .filter((emp) => {
+      if (actor.role === ROLES.BOSS) return true;
+      if (actor.role === ROLES.SUPERVISOR) {
+        const isManagedRole =
+          emp.role === ROLES.CASHIER || emp.role === ROLES.FIELD_OFFICER;
+        const sharesBranch = emp.authorisedBranchIds.some((bId) =>
+          actor.authorisedBranchIds.includes(bId)
+        );
+        return isManagedRole && sharesBranch;
+      }
+      return false;
+    });
+}
+
+/**
  * Lists recent authentication audit log entries (boss-only).
  */
 export async function listAuthAuditLogs({ limit, eventType, employeeId }) {

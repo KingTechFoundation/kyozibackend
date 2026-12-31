@@ -207,6 +207,7 @@ export async function authenticateWithPin({
         1,
         Math.ceil((lockedUntilMs - Date.now()) / 1000)
       );
+      const remainingMinutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
       await recordAuditLog({
         eventType: "login_locked",
         employeeId: employee.id,
@@ -217,7 +218,7 @@ export async function authenticateWithPin({
       throw new AppError(
         423,
         "ACCOUNT_LOCKED",
-        "Your access has been temporarily locked for security. Please contact your supervisor or system administrator.",
+        `Your account is temporarily locked for about ${remainingMinutes} minute(s) due to repeated failed attempts. Please contact your Supervisor or Boss to unlock it.`,
         { retryAfterSeconds }
       );
     }

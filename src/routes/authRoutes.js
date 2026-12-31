@@ -3,6 +3,7 @@ import { MANAGER_ROLES, ROLES } from "../config/roles.js";
 import {
   auditLogsController,
   createEmployeeController,
+  listEmployeesController,
   loginController,
   logoutController,
   meController,
@@ -41,6 +42,14 @@ router.post("/logout", logoutController);
 router.get("/me", requireAuth, meController);
 
 // Role-based auth administration endpoints (no business/loan modules here)
+router.get(
+  "/employees",
+  requireAuth,
+  requireRole(...MANAGER_ROLES),
+  adminActionRateLimiter,
+  listEmployeesController
+);
+
 router.post(
   "/employees",
   requireAuth,

@@ -80,7 +80,7 @@ export const page2DataSchema = z.object({
   recommendedLoanAmount: optionalText(40),
   guarantors: z
     .array(guarantorSchema)
-    .length(3, "Guarantors list must contain 3 entries."),
+    .length(1, "Exactly one guarantor is required."),
   consentWitnessName: optionalText(160),
   consentWitnessSignatureDataUrl: imageDataUrlSchema,
   acceptanceConfirmed: z.boolean().default(false),
