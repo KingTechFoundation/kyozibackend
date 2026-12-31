@@ -199,7 +199,23 @@ export async function authenticateWithPin({
     );
   }
 
-  // 3. Check active lockout before verifying PIN.
+  // 3. A deactivated account must hear that before any other sign-in result.
+  if (!employee.is_active) {
+    await recordAuditLog({
+      eventType: "login_inactive",
+      employeeId: employee.id,
+      branchId: branch.id,
+      ipAddress,
+      userAgent,
+    });
+    throw new AppError(
+      403,
+      "ACCOUNT_INACTIVE",
+      `${employee.full_name}, your account is deactivated. You cannot sign in until a Boss activates it.`
+    );
+  }
+
+  // 4. Check active lockout before verifying PIN.
   if (employee.locked_until) {
     const lockedUntilMs = new Date(employee.locked_until).getTime();
     if (lockedUntilMs > Date.now()) {
@@ -218,13 +234,13 @@ export async function authenticateWithPin({
       throw new AppError(
         423,
         "ACCOUNT_LOCKED",
-        `Your account is temporarily locked for about ${remainingMinutes} minute(s) due to repeated failed attempts. Please contact your Supervisor or Boss to unlock it.`,
+        `${employee.full_name}, your account is locked for about ${remainingMinutes} minute(s) after repeated failed attempts. Ask your Supervisor or Boss to unlock it before you can sign in.`,
         { retryAfterSeconds }
       );
     }
   }
 
-  // 4. Constant-time verification against per-employee salted scrypt hash.
+  // 5. Constant-time verification against per-employee salted scrypt hash.
   const pinValid = await verifyPinHash(pin, employee.pin_hash);
   if (!pinValid) {
     const lockResult = await registerFailedEmployeeAttempt(employee);
@@ -240,29 +256,13 @@ export async function authenticateWithPin({
       throw new AppError(
         423,
         "ACCOUNT_LOCKED",
-        "Your access has been temporarily locked due to repeated failed attempts. Please contact your supervisor or system administrator."
+        `${employee.full_name}, your account is now locked because of repeated failed PIN attempts. Ask your Supervisor or Boss to unlock it.`
       );
     }
     throw new AppError(
       401,
       "INVALID_CREDENTIALS",
       "The employee PIN entered could not be verified. Please try again."
-    );
-  }
-
-  // 5. Reject deactivated employee accounts.
-  if (!employee.is_active) {
-    await recordAuditLog({
-      eventType: "login_inactive",
-      employeeId: employee.id,
-      branchId: branch.id,
-      ipAddress,
-      userAgent,
-    });
-    throw new AppError(
-      403,
-      "ACCOUNT_INACTIVE",
-      "Your employee account is inactive. Please contact your system administrator."
     );
   }
 
